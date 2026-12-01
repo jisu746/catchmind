@@ -14,6 +14,9 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
 
+import java.io.IOException;
+import javax.swing.JOptionPane;
+
 public class CatchRankingView extends JFrame {
     private JPanel contentPane;
     private JButton btnLobby;
@@ -32,8 +35,16 @@ public class CatchRankingView extends JFrame {
             }
         });
     }
-
-    public CatchRankingView() {
+    
+    //기존 임시 데이터
+    public CatchRankingView() { 
+        this(null);
+    }
+    //서버에서 실제로 전해받은 데이터 
+    public CatchRankingView(String gameOverMsg) {
+    	if (gameOverMsg != null) {
+            updateRankingData(gameOverMsg);
+        }
         setTitle("캐치캐치 최종 랭킹");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setResizable(false);
@@ -134,7 +145,53 @@ public class CatchRankingView extends JFrame {
         setLocationRelativeTo(null);
         setVisible(true);
     }
+    //플레이어 ID를 기준으로 /players, /game_over로 전달받은 데이터 연결
+    private void updateRankingData(String gameOverMsg) {
+        String playersMsg = CatchClient.getInstance().getPlayersMessage();
 
+        if (playersMsg.isEmpty()) {
+            return;
+        }
+
+        String[] players = playersMsg.substring(
+                "/PLAYERS".length()).trim().split(";");
+
+        String[] newNames = new String[players.length];
+        int[] newScores = new int[players.length];
+        int[] newProfiles = new int[players.length];
+        int[] ids = new int[players.length];
+
+        for (int i = 0; i < players.length; i++) {
+            String[] info = players[i].split(",");
+
+            ids[i] = Integer.parseInt(info[0]);
+            newNames[i] = info[1];
+            newProfiles[i] = Integer.parseInt(info[2]);
+        }
+
+        String data = gameOverMsg.substring(
+                "/GAME_OVER".length()).trim();
+
+        String[] results = data.split(";");
+
+        for (String result : results) {
+            String[] info = result.split(",");
+
+            int id = Integer.parseInt(info[0]);
+            int score = Integer.parseInt(info[1]);
+
+            for (int i = 0; i < ids.length; i++) {
+                if (ids[i] == id) {
+                    newScores[i] = score;
+                    break;
+                }
+            }
+        }
+        names = newNames;
+        scores = newScores;
+        profiles = newProfiles;
+    }
+    
     private ImageIcon loadImage(String name) {
         URL url = getClass().getResource("/images/" + name);
         if (url == null) throw new IllegalArgumentException("이미지 파일을 확인해주세요: " + name);
@@ -190,16 +247,63 @@ public class CatchRankingView extends JFrame {
         return button;
     }
 
-    //ActionListener 내부 클래스 방식으로 화면 이동을 처리한다.
+    //ActionListener 내부 클래스 방식으로 화면 이동을 처리
     class Myaction implements ActionListener {
         @Override public void actionPerformed(ActionEvent e) {
-            if (e.getSource() == btnLobby) {
-                new CatchLobbyView("지수", 1, "127.0.0.1", "9999");
-                dispose();
+        	if (e.getSource() == btnLobby) {
+        	    CatchClient client = CatchClient.getInstance();
+
+        	    String playersMsg = client.getPlayersMessage();
+        	    String[] players = playersMsg.substring(
+        	            "/PLAYERS".length()).trim().split(";");
+
+        	    String username = "";
+        	    int selectedProfile = -1;
+
+        	    //내 플레이어 정보 찾기
+        	    for (String player : players) {
+        	        String[] info = player.split(",");
+
+        	        if (Integer.parseInt(info[0]) == client.getPlayerId()) {
+        	            username = info[1];
+        	            selectedProfile = Integer.parseInt(info[2]);
+        	            break;
+        	        }
+        	    }
+        	    if (selectedProfile == -1) {
+        	        JOptionPane.showMessageDialog(
+        	                CatchRankingView.this,
+        	                "플레이어 정보를 찾을 수 없습니다."
+        	        );
+        	        return;
+        	    }
+        	    try {
+        	        client.sendMessage("/RETURN_LOBBY");
+        	        new CatchLobbyView(username, selectedProfile, "", "");
+        	        dispose();
+
+        	    } catch (IOException ex) {
+        	        JOptionPane.showMessageDialog(
+        	                CatchRankingView.this,
+        	                "대기실 복귀 요청 전송 실패"
+        	        );
+        	    }
+        	    
             } else if (e.getSource() == btnLeave) {
-                CatchClientMain view = new CatchClientMain();
-                view.setVisible(true);
-                dispose();
+
+                CatchClient client = CatchClient.getInstance();
+
+                try {
+                    client.sendMessage("/LEAVE");
+                } catch (IOException ex) {
+                    ex.printStackTrace();
+                } finally {
+                    client.disconnect();
+
+                    CatchClientMain frame = new CatchClientMain();
+                    frame.setVisible(true);
+                    dispose();
+                }
             }
         }
     }

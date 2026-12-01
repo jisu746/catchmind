@@ -116,6 +116,22 @@ public class CatchProtocol {
                 + user.getNickname()
                 + " / ID: " + user.getPlayerId());
     }
+    //대기실 복귀 요청 처리
+    public void handleReturnLobby(CatchServer.UserService user) {
+        synchronized (joinedUsers) {
+            //참가 승인된 사용자만 복귀 가능
+            if (!joinedUsers.contains(user)) {
+                return;
+            }
+            //준비 상태 초기화
+            user.setReady(false);
+        }
+        server.AppendText("대기실 복귀: "
+                + user.getNickname()
+                + " / ID: " + user.getPlayerId());
+        //참가자 목록 갱신
+        sendPlayers();
+    }
     
     //참가자 목록 전송(/PLAYERS)
     //새 참가자가 들어왔을때, 기존 참가자가 나갔을 때
@@ -224,5 +240,36 @@ public class CatchProtocol {
                 + " / " + (ready ? "Ready" : "Wait"));
     }
 
+  //게임 종료 및 최종 점수 전송
+    public void sendGameOver() {
+        StringBuilder sb = new StringBuilder("/GAME_OVER ");
+        //최종점수 더미데이터--------------
+        int[] dummyScores = {420, 310, 200, 100};
+        //----------------------------
+        synchronized (joinedUsers) {
+            for (CatchServer.UserService player : joinedUsers) {
+                if (sb.length() > "/GAME_OVER ".length()) {
+                    sb.append(";");
+                }
+
+                int id = player.getPlayerId();
+
+                sb.append(id).append(",");
+                sb.append(dummyScores[id - 1]);
+            }
+            String msg = sb.toString();
+
+            //전체 참가자에게 최종 점수 전송
+            for (CatchServer.UserService player : joinedUsers) {
+                try {
+                    player.sendMessage(msg);
+                } catch (IOException e) {
+                    server.AppendText("GAME_OVER 전송 실패: "
+                            + player.getNickname());
+                }
+            }
+            server.AppendText("게임 종료: " + msg);
+        }
+    }
 
 }

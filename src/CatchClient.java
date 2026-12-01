@@ -38,7 +38,11 @@ public class CatchClient {
     public void setPlayersListener(PlayersListener listener) {
         playersListener = listener;
     }
-
+    //랭킹창에 전달용
+    private String playersMessage = "";
+    public String getPlayersMessage() {
+        return playersMessage;
+    }
     //준비 상태 변경 알림을 대기실에 전달
     private ReadyListener readyListener;
     public interface ReadyListener {
@@ -47,6 +51,15 @@ public class CatchClient {
     }
     public void setReadyListener(ReadyListener listener) {
         readyListener = listener;
+    }
+    
+    //게임 종료 결과를 랭킹 화면에 전달
+    private GameOverListener gameOverListener;
+    public interface GameOverListener {
+        void onGameOver(String msg);
+    }
+    public void setGameOverListener(GameOverListener listener) {
+        gameOverListener = listener;
     }
     
     //외부에서 직접 객체 생성하지 않도록 설정
@@ -112,6 +125,7 @@ class ListenNetwork extends Thread {
                         });
                         break;
                     case "/PLAYERS":
+                    	playersMessage = msg;
                         SwingUtilities.invokeLater(new Runnable() {
                             @Override
                             public void run() {
@@ -140,6 +154,17 @@ class ListenNetwork extends Thread {
                                 if (readyListener != null
                                         && socket == connectedSocket) {
                                     readyListener.onGameStart();
+                                }
+                            }
+                        });
+                        break;
+                    case "/GAME_OVER":
+                        SwingUtilities.invokeLater(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (gameOverListener != null
+                                        && socket == connectedSocket) {
+                                    gameOverListener.onGameOver(msg);
                                 }
                             }
                         });
@@ -187,6 +212,8 @@ class ListenNetwork extends Thread {
         dos = null;
         playersListener = null;
         readyListener = null;
+        gameOverListener = null;
+        playersMessage = "";
         playerId = -1;
     }
 }

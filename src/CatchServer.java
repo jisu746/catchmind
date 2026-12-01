@@ -213,6 +213,27 @@ public class CatchServer extends JFrame {
 
         //이벤트 등록
         btnServerStart.addActionListener(new Myaction());
+        
+        //GAME_OVER 테스트 버튼---------------------------
+        JButton btnTestGameOver = new JButton("랭킹 테스트");
+        btnTestGameOver.setBounds(100, 265, 150, 28);
+        contentPane.add(btnTestGameOver);
+
+        btnTestGameOver.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (joinedUsers.isEmpty()) {
+                    JOptionPane.showMessageDialog(
+                            CatchServer.this,
+                            "참가자가 없습니다."
+                    );
+                    return;
+                }
+
+                protocol.sendGameOver();
+            }
+        });
+        //-----------------------------------------------
     }
 
     //로그 출력용 함수, 안정성을 위해 EDT사용
@@ -395,6 +416,10 @@ public class CatchServer extends JFrame {
                         	protocol.handleReady(this, msg);
                         	break;
                         	
+                        case "/RETURN_LOBBY":
+                            protocol.handleReturnLobby(this);
+                            break;
+                            
                         default:
                             AppendText("알 수 없는 프로토콜: " + msg);
                             break;

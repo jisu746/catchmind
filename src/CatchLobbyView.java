@@ -265,6 +265,24 @@ public class CatchLobbyView extends JFrame {
             }
         });
         
+        //-------임시로 랭킹화면으로 프로필 데이터 연결--------
+        //원래는 대기실->게임화면->랭킹순 이동인데 게임화면 구현이 아직이라 직접 연결,추후삭제
+        client.setGameOverListener(new CatchClient.GameOverListener() {
+            @Override
+            public void onGameOver(String msg) {
+                CatchRankingView view = new CatchRankingView(msg);
+                dispose();
+            }
+        });
+        //-------임시로 랭킹화면으로 프로필 데이터 연결--------
+        
+        //기존 참가자 목록 표시
+        String playersMsg = client.getPlayersMessage();
+
+        if (!playersMsg.isEmpty()) {
+            updatePlayers(playersMsg);
+        }
+        
         setVisible(true);
     }
 
