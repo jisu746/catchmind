@@ -338,6 +338,7 @@ public class CatchServer extends JFrame {
         private String nickname;
         private int profileNumber;
         private boolean ready = false; //플레이어 준비 상태
+        private int score = 0;
         
         //매개변수로 넘어온 소켓 객체 저장
         public UserService(Socket clientSocket)throws IOException {
@@ -370,6 +371,9 @@ public class CatchServer extends JFrame {
         public boolean isReady() {
             return ready;
         }
+        public synchronized int getScore() { return score; }
+        public synchronized void addScore(int points) { score += points; }
+        public synchronized void resetScore() { score = 0; }
 
         //준비 상태 변경
         public void setReady(boolean ready) {
@@ -418,6 +422,12 @@ public class CatchServer extends JFrame {
                         	
                         case "/RETURN_LOBBY":
                             protocol.handleReturnLobby(this);
+                            break;
+                        case "/DRAW":
+                        case "/CLEAR":
+                        case "/CHAT":
+                        case "/ANSWER":
+                            protocol.handleGameMessage(this, msg);
                             break;
                             
                         default:

@@ -52,6 +52,40 @@ public class CatchClient {
     public void setReadyListener(ReadyListener listener) {
         readyListener = listener;
     }
+
+    // 게임 진행 메시지를 현재 게임 화면으로 전달
+    public interface GameListener {
+        void onGameMessage(String msg);
+    }
+    private GameListener gameListener;
+    private final java.util.Vector<String> pendingGameMessages = new java.util.Vector<String>();
+    public void setGameListener(GameListener listener) {
+        gameListener = listener;
+        if (listener != null) {
+            java.util.Vector<String> queued;
+            synchronized (pendingGameMessages) {
+                queued = new java.util.Vector<String>(pendingGameMessages);
+                pendingGameMessages.clear();
+            }
+            for (String message : queued) listener.onGameMessage(message);
+        }
+    }
+
+    private void dispatchGameMessage(String message, Socket source) {
+        synchronized (pendingGameMessages) {
+            if (socket != source) return;
+            if (gameListener == null) {
+                pendingGameMessages.add(message);
+                return;
+            }
+        }
+        SwingUtilities.invokeLater(new Runnable() {
+            @Override public void run() {
+                if (gameListener != null && socket == source)
+                    gameListener.onGameMessage(message);
+            }
+        });
+    }
     
     //게임 종료 결과를 랭킹 화면에 전달
     private GameOverListener gameOverListener;
@@ -169,6 +203,16 @@ class ListenNetwork extends Thread {
                             }
                         });
                         break;
+                    case "/ROUND_START":
+                    case "/WORD":
+                    case "/TIMEOUT":
+                    case "/ROUND_END":
+                    case "/DRAW":
+                    case "/CLEAR":
+                    case "/CHAT_MSG":
+                    case "/SCORE_UPDATE":
+                        dispatchGameMessage(msg, connectedSocket);
+                        break;
                     default:
                         break;
                 }
@@ -213,6 +257,8 @@ class ListenNetwork extends Thread {
         playersListener = null;
         readyListener = null;
         gameOverListener = null;
+        gameListener = null;
+        synchronized (pendingGameMessages) { pendingGameMessages.clear(); }
         playersMessage = "";
         playerId = -1;
     }
