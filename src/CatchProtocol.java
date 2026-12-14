@@ -1,11 +1,20 @@
 //프로토콜 case문에 들어간 함수 따로 정리해둠
 import java.io.IOException;
 import java.util.Vector;
+import java.util.Random;
+import javax.swing.Timer;
 
 public class CatchProtocol {
 	private CatchServer server;
     private Vector<CatchServer.UserService> joinedUsers;
     private boolean countdownStarted = false;
+    private int roundNumber = 0;
+    private int drawerIndex = 0;
+    private String currentWord;
+    private Timer roundTimer;
+    private Timer gameStartTimer;
+    private final Random random = new Random();
+    private final String[] words = {"사과", "고양이", "학교", "우산", "피자", "기차", "나무", "토끼"};
 
     //서버의 참가자 목록을 전달받음
     public CatchProtocol(CatchServer server,
@@ -140,6 +149,10 @@ public class CatchProtocol {
     	
     	synchronized (joinedUsers) {
     		countdownStarted = false;
+        if (gameStartTimer != null) {
+            gameStartTimer.stop();
+            gameStartTimer = null;
+        }
     		//참가자 목록이 변경되면 전원 준비 취소
     		for (CatchServer.UserService player : joinedUsers) {
     		    player.setReady(false);
@@ -208,6 +221,10 @@ public class CatchProtocol {
           //준비 취소시 시작 상태 초기화
             if (!ready) {
                 countdownStarted = false;
+                if (gameStartTimer != null) {
+                    gameStartTimer.stop();
+                    gameStartTimer = null;
+                }
             }
 
             //들어온 참가자가 모두 준비했는지 확인
@@ -230,6 +247,19 @@ public class CatchProtocol {
                         server.AppendText("GAME_START 전송 실패");
                     }
                 }
+                // 대기실의 3초 카운트다운이 끝날 때 서버도 첫 라운드를 시작한다.
+                gameStartTimer = new Timer(3000, e -> {
+                    synchronized (joinedUsers) {
+                        if (!countdownStarted || joinedUsers.isEmpty()) return;
+                        for (CatchServer.UserService player : joinedUsers) {
+                            if (!player.isReady()) return;
+                        }
+                        gameStartTimer = null;
+                        startGame();
+                    }
+                });
+                gameStartTimer.setRepeats(false);
+                gameStartTimer.start();
             }
         }
         
@@ -240,12 +270,104 @@ public class CatchProtocol {
                 + " / " + (ready ? "Ready" : "Wait"));
     }
 
+    // 준비가 모두 끝나면 서버 기준으로 라운드를 진행한다.
+    private void startGame() {
+        synchronized (joinedUsers) {
+            roundNumber = 0;
+            drawerIndex = 0;
+            currentWord = null;
+            if (roundTimer != null) roundTimer.stop();
+            // 새 게임을 시작할 때 이전 게임 점수를 초기화한다.
+            for (CatchServer.UserService player : joinedUsers) {
+                player.resetScore();
+            }
+        }
+        startNextRound();
+    }
+
+    private void startNextRound() {
+        final CatchServer.UserService drawer;
+        final String word;
+        synchronized (joinedUsers) {
+            if (joinedUsers.isEmpty()) return;
+            if (roundNumber >= joinedUsers.size()) {
+                sendGameOver();
+                return;
+            }
+            roundNumber++;
+            drawer = joinedUsers.get(drawerIndex % joinedUsers.size());
+            drawerIndex++;
+            currentWord = words[random.nextInt(words.length)];
+            word = currentWord;
+            broadcast("/ROUND_START " + roundNumber + " " + drawer.getPlayerId()
+                    + " " + joinedUsers.size());
+            try { drawer.sendMessage("/WORD " + word); }
+            catch (IOException e) { server.AppendText("제시어 전송 실패"); }
+        }
+        server.AppendText("라운드 " + roundNumber + " 시작 / 출제자: " + drawer.getNickname());
+        if (roundTimer != null) roundTimer.stop();
+        roundTimer = new Timer(60000, e -> finishRoundByTimeout());
+        roundTimer.setRepeats(false);
+        roundTimer.start();
+    }
+
+    public void handleGameMessage(CatchServer.UserService user, String msg) throws IOException {
+        String[] args = msg.trim().split("\\s+", 2);
+        synchronized (joinedUsers) {
+            if (!joinedUsers.contains(user) || currentWord == null) return;
+            if (args[0].equals("/DRAW") || args[0].equals("/CLEAR")) {
+                CatchServer.UserService drawer = joinedUsers.get((drawerIndex - 1) % joinedUsers.size());
+                if (drawer != user) return;
+                broadcast(msg);
+            } else if (args[0].equals("/CHAT")) {
+                if (args.length < 2) return;
+                broadcast("/CHAT_MSG " + user.getPlayerId() + " " + args[1]);
+            } else if (args[0].equals("/ANSWER") && args.length == 2) {
+                if (user == joinedUsers.get((drawerIndex - 1) % joinedUsers.size())) return;
+                if (currentWord.equalsIgnoreCase(args[1].trim())) {
+                    if (roundTimer != null) roundTimer.stop();
+                    CatchServer.UserService drawer =
+                            joinedUsers.get((drawerIndex - 1) % joinedUsers.size());
+                    user.addScore(100);
+                    drawer.addScore(50);
+                    broadcast("/SCORE_UPDATE " + user.getPlayerId() + " " + user.getScore());
+                    broadcast("/SCORE_UPDATE " + drawer.getPlayerId() + " " + drawer.getScore());
+                    broadcast("/ROUND_END " + currentWord + " " + user.getPlayerId()
+                            + " " + user.getScore() + " " + drawer.getScore());
+                    currentWord = null;
+                    Timer delay = new Timer(2000, e -> startNextRound());
+                    delay.setRepeats(false);
+                    delay.start();
+                } else {
+                    broadcast("/CHAT_MSG " + user.getPlayerId() + " " + args[1]);
+                }
+            }
+        }
+    }
+
+    private void finishRoundByTimeout() {
+        synchronized (joinedUsers) {
+            if (currentWord == null) return;
+            broadcast("/TIMEOUT " + currentWord);
+            currentWord = null;
+        }
+        Timer delay = new Timer(2000, e -> startNextRound());
+        delay.setRepeats(false);
+        delay.start();
+    }
+
+    private void broadcast(String message) {
+        for (CatchServer.UserService player : joinedUsers) {
+            try { player.sendMessage(message); }
+            catch (IOException e) { server.AppendText("게임 메시지 전송 실패: " + player.getNickname()); }
+        }
+    }
+
   //게임 종료 및 최종 점수 전송
     public void sendGameOver() {
+        if (roundTimer != null) roundTimer.stop();
+        currentWord = null;
         StringBuilder sb = new StringBuilder("/GAME_OVER ");
-        //최종점수 더미데이터--------------
-        int[] dummyScores = {420, 310, 200, 100};
-        //----------------------------
         synchronized (joinedUsers) {
             for (CatchServer.UserService player : joinedUsers) {
                 if (sb.length() > "/GAME_OVER ".length()) {
@@ -255,7 +377,7 @@ public class CatchProtocol {
                 int id = player.getPlayerId();
 
                 sb.append(id).append(",");
-                sb.append(dummyScores[id - 1]);
+                sb.append(player.getScore());
             }
             String msg = sb.toString();
 

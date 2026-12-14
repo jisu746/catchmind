@@ -415,6 +415,8 @@ public class CatchLobbyView extends JFrame {
                 } else {
                     countdownTimer.stop();
                     lblCountdown.setText("");
+                    CatchGameView game = new CatchGameView(username, selectedProfile);
+                    dispose();
                 }
             }
         });
