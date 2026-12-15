@@ -315,13 +315,23 @@ public class CatchProtocol {
         String[] args = msg.trim().split("\\s+", 2);
         synchronized (joinedUsers) {
             if (!joinedUsers.contains(user) || currentWord == null) return;
+            
+            //채팅 금지 상태에서는 채팅과 정답 제출 제한
+            if (user.isChatBlocked() &&
+                    (args[0].equals("/CHAT") || args[0].equals("/ANSWER"))) {
+                return;
+            }
+            
             if (args[0].equals("/DRAW") || args[0].equals("/CLEAR")) {
                 CatchServer.UserService drawer = joinedUsers.get((drawerIndex - 1) % joinedUsers.size());
                 if (drawer != user) return;
                 broadcast(msg);
             } else if (args[0].equals("/CHAT")) {
                 if (args.length < 2) return;
-                broadcast("/CHAT_MSG " + user.getPlayerId() + " " + args[1]);
+                //비속어 필터링
+                String filtered = CatchFilter.filter(args[1]);
+                broadcast("/CHAT_MSG " + user.getPlayerId() + " " + filtered);
+                
             } else if (args[0].equals("/ANSWER") && args.length == 2) {
                 if (user == joinedUsers.get((drawerIndex - 1) % joinedUsers.size())) return;
                 if (currentWord.equalsIgnoreCase(args[1].trim())) {
@@ -339,7 +349,13 @@ public class CatchProtocol {
                     delay.setRepeats(false);
                     delay.start();
                 } else {
-                    broadcast("/CHAT_MSG " + user.getPlayerId() + " " + args[1]);
+                	//오답으로 제출한 단어도 비속어 필터링
+                    String filtered = CatchFilter.filter(args[1]);
+                    broadcast("/CHAT_MSG " + user.getPlayerId() + " " + filtered);
+                    
+                    //오답을 제출한 플레이어만 5초간 채팅 금지
+                    user.blockChat();
+                    user.sendMessage("/CHAT_BLOCK");
                 }
             }
         }

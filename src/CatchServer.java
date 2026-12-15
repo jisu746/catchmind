@@ -339,6 +339,8 @@ public class CatchServer extends JFrame {
         private int profileNumber;
         private boolean ready = false; //플레이어 준비 상태
         private int score = 0;
+        //채팅 금지 종료 시간
+        private long chatBlockedUntil = 0;
         
         //매개변수로 넘어온 소켓 객체 저장
         public UserService(Socket clientSocket)throws IOException {
@@ -374,6 +376,15 @@ public class CatchServer extends JFrame {
         public synchronized int getScore() { return score; }
         public synchronized void addScore(int points) { score += points; }
         public synchronized void resetScore() { score = 0; }
+        
+        //5초간 채팅 금지
+        public void blockChat() {
+            chatBlockedUntil = System.currentTimeMillis() + 5000;
+        }
+        // 현재 채팅 금지 상태인지 확인
+        public boolean isChatBlocked() {
+            return System.currentTimeMillis() < chatBlockedUntil;
+        }
 
         //준비 상태 변경
         public void setReady(boolean ready) {

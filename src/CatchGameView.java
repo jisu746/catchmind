@@ -28,6 +28,11 @@ public class CatchGameView extends JFrame {
     private JPanel contentPane;
     private JTextArea chatArea;
     private JTextField txtChat;
+    
+    //채팅 금지 관련 변수
+    private boolean chatBlocked = false;
+    private javax.swing.Timer chatPenaltyTimer;
+    
     private final java.util.Map<Integer, String> chatNames = new java.util.HashMap<>();
     // 소켓 연결 전 로컬 확인용
     private java.util.function.Consumer<String> chatSender =
@@ -60,6 +65,27 @@ public class CatchGameView extends JFrame {
         chatArea.append(message + "\n");
         chatArea.setCaretPosition(chatArea.getDocument().getLength());
     }
+    
+    //오답 제출 시 5초간 채팅 금지
+    private void blockChat() {
+        chatBlocked = true;
+        txtChat.setEditable(false);
+        AppendText("[안내] 오답입니다. 5초간 채팅이 금지됩니다.");
+        //기존 채팅 금지 타이머가 있으면 정지
+        if (chatPenaltyTimer != null) {
+            chatPenaltyTimer.stop();
+        }
+        //5초 후 채팅 금지 해제
+        chatPenaltyTimer = new javax.swing.Timer(5000, e -> {
+            chatBlocked = false;
+            txtChat.setEditable(true);
+            AppendText("[안내] 채팅 금지가 해제되었습니다.");
+            txtChat.requestFocusInWindow();
+        });
+        chatPenaltyTimer.setRepeats(false);
+        chatPenaltyTimer.start();
+    }
+    
 
     // 서버 수신 스레드에서 /CHAT_MSG 보낸ID 내용 한 줄을 넘긴다.
     public boolean receiveChatMessage(String message) {
@@ -89,6 +115,7 @@ public class CatchGameView extends JFrame {
 
     private class ChatAction implements java.awt.event.ActionListener {
         @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+        	if (chatBlocked) return;
             String input = txtChat.getText().trim();
             if (input.isEmpty()) return;
             if (input.indexOf('\n') >= 0 || input.indexOf('\r') >= 0) {
@@ -598,20 +625,6 @@ public class CatchGameView extends JFrame {
             AppendText("[안내] 현재는 서버 연결 전 로컬 채팅입니다.");
         }
 
-        //임시 버튼 추후 삭제 예정
-
-        JButton btnRanking = new JButton("랭킹 보기");
-        btnRanking.setBounds(850, 573, 210, 30);
-        contentPane.add(btnRanking);
-
-        btnRanking.addActionListener(e -> {
-
-            CatchRankingView view = new CatchRankingView();
-            setVisible(false);
-            dispose();
-
-        });
-
         if (!onlineGame) startRound();
         setVisible(true);
     }
@@ -658,6 +671,9 @@ public class CatchGameView extends JFrame {
                 break;
             case "/CHAT_MSG":
                 receiveChatMessage(message);
+                break;
+            case "/CHAT_BLOCK":
+                blockChat();
                 break;
             case "/TIMEOUT":
                 finishRound(args.length == 2 ? args[1] : null);

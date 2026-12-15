@@ -211,6 +211,7 @@ class ListenNetwork extends Thread {
                     case "/CLEAR":
                     case "/CHAT_MSG":
                     case "/SCORE_UPDATE":
+                    case "/CHAT_BLOCK":
                         dispatchGameMessage(msg, connectedSocket);
                         break;
                     default:
