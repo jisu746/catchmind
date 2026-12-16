@@ -214,26 +214,6 @@ public class CatchServer extends JFrame {
         //이벤트 등록
         btnServerStart.addActionListener(new Myaction());
         
-        //GAME_OVER 테스트 버튼---------------------------
-        JButton btnTestGameOver = new JButton("랭킹 테스트");
-        btnTestGameOver.setBounds(100, 265, 150, 28);
-        contentPane.add(btnTestGameOver);
-
-        btnTestGameOver.addActionListener(new ActionListener() {
-            @Override
-            public void actionPerformed(ActionEvent e) {
-                if (joinedUsers.isEmpty()) {
-                    JOptionPane.showMessageDialog(
-                            CatchServer.this,
-                            "참가자가 없습니다."
-                    );
-                    return;
-                }
-
-                protocol.sendGameOver();
-            }
-        });
-        //-----------------------------------------------
     }
 
     //로그 출력용 함수, 안정성을 위해 EDT사용
@@ -339,6 +319,9 @@ public class CatchServer extends JFrame {
         private int profileNumber;
         private boolean ready = false; //플레이어 준비 상태
         private int score = 0;
+        private boolean inkUsed = false;
+        private int wrongAnswers = 0;
+        private boolean roundEliminated = false;
         
         //매개변수로 넘어온 소켓 객체 저장
         public UserService(Socket clientSocket)throws IOException {
@@ -374,6 +357,23 @@ public class CatchServer extends JFrame {
         public synchronized int getScore() { return score; }
         public synchronized void addScore(int points) { score += points; }
         public synchronized void resetScore() { score = 0; }
+        public synchronized boolean useInkOnce() {
+            if (inkUsed) return false;
+            inkUsed = true;
+            return true;
+        }
+        public synchronized void resetInk() { inkUsed = false; }
+        public synchronized int recordWrongAnswer(int limit) {
+            if (roundEliminated) return wrongAnswers;
+            wrongAnswers++;
+            if (wrongAnswers >= limit) roundEliminated = true;
+            return wrongAnswers;
+        }
+        public synchronized boolean isRoundEliminated() { return roundEliminated; }
+        public synchronized void resetRoundAnswerState() {
+            wrongAnswers = 0;
+            roundEliminated = false;
+        }
 
         //준비 상태 변경
         public void setReady(boolean ready) {
@@ -427,6 +427,7 @@ public class CatchServer extends JFrame {
                         case "/CLEAR":
                         case "/CHAT":
                         case "/ANSWER":
+                        case "/INK":
                             protocol.handleGameMessage(this, msg);
                             break;
                             

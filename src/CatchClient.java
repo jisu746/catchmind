@@ -211,6 +211,10 @@ class ListenNetwork extends Thread {
                     case "/CLEAR":
                     case "/CHAT_MSG":
                     case "/SCORE_UPDATE":
+                    case "/INK_USED":
+                    case "/INK_FAIL":
+                    case "/ANSWER_MISS":
+                    case "/PLAYER_ELIMINATED":
                         dispatchGameMessage(msg, connectedSocket);
                         break;
                     default:

@@ -16,26 +16,11 @@ import javax.swing.BorderFactory;
 
 public class CatchGameView extends JFrame {
 	
-	//화면 단독 테스트용 (추후 삭제)
-	public static void main(String[] args) {
-	    java.awt.EventQueue.invokeLater(new Runnable() {
-            @Override public void run() {
-                new CatchGameView();
-            }
-        });
-	}
-
     private JPanel contentPane;
     private JTextArea chatArea;
     private JTextField txtChat;
     private final java.util.Map<Integer, String> chatNames = new java.util.HashMap<>();
-    // 소켓 연결 전 로컬 확인용
-    private java.util.function.Consumer<String> chatSender =
-            new java.util.function.Consumer<String>() {
-                @Override public void accept(String message) {
-                    localChatMessage(message);
-                }
-            };
+    private java.util.function.Consumer<String> chatSender;
 
     public void setChatMessageSender(java.util.function.Consumer<String> sender) {
         if (sender == null) throw new IllegalArgumentException("송신 함수를 지정해주세요.");
@@ -78,19 +63,15 @@ public class CatchGameView extends JFrame {
         }
     }
 
-    // 서버가 없는 현재 단계에는 채팅을 자신에게 돌려주는 방식으로 테스트
-    private void localChatMessage(String command) {
-        if (command.startsWith("/CHAT ")) {
-            receiveChatMessage("/CHAT_MSG 1 " + command.substring(6));
-        } else if (command.startsWith("/ANSWER ")) {
-            AppendText("[정답 제출] " + command.substring(8) + " (서버 판정 대기)");
-        }
-    }
-
     private class ChatAction implements java.awt.event.ActionListener {
         @Override public void actionPerformed(java.awt.event.ActionEvent e) {
             String input = txtChat.getText().trim();
             if (input.isEmpty()) return;
+            if (roundEliminated) {
+                txtChat.setText("");
+                AppendText("[안내] 이번 라운드에서 탈락했습니다. 채팅이 제한됩니다.");
+                return;
+            }
             if (input.indexOf('\n') >= 0 || input.indexOf('\r') >= 0) {
                 AppendText("[안내] 한 줄씩 입력해주세요.");
                 return;
@@ -138,21 +119,13 @@ public class CatchGameView extends JFrame {
     private JLabel[] playerInfoLabels = new JLabel[4];
     private int drawerPlayerId = -1;
     private javax.swing.Timer roundTimer;
-    private javax.swing.Timer nextRoundTimer;
-
-    private void startRound() {
-        roundNumber++;
-        roundRunning = true;
-        roundAnswer = null;
-        remainingSeconds = ROUND_SECONDS;
-        lblRound.setText("Round " + roundNumber + "/" + totalRounds);
-        lblWord.setText("제시어 : ???");
-        drawingPanel.receiveMessage("/CLEAR");
-        drawingPanel.setDrawingAllowed(true);
-        roundDeadline = System.nanoTime() + ROUND_SECONDS * 1_000_000_000L;
-        updateTimeDisplay();
-        roundTimer.start();
-    }
+    private javax.swing.Timer inkOverlayTimer;
+    private JButton btnInk;
+    private boolean inkUsed;
+    private boolean inkRequestPending;
+    private boolean roundEliminated;
+    private final java.util.Set<Integer> eliminatedPlayers = new java.util.HashSet<>();
+    private final int[] playerProfileNumbers = new int[4];
 
     // 향후 /WORD 또는 /TIMEOUT의 정답을 전달한다. 서버 연결 전에는 정답 미설정
     public void setRoundAnswer(String answer) {
@@ -172,14 +145,10 @@ public class CatchGameView extends JFrame {
         if (!roundRunning) return;
         roundRunning = false;
         roundTimer.stop();
+        updateInkButton();
         drawingPanel.setDrawingAllowed(false);
         lblWord.setText(answer == null || answer.trim().isEmpty()
                 ? "시간 종료" : "정답 : " + answer);
-        if (!onlineGame) {
-            nextRoundTimer = new javax.swing.Timer(2000, new NextRoundAction());
-            nextRoundTimer.setRepeats(false);
-            nextRoundTimer.start();
-        }
     }
     
     // 대기실에서 사용한 Timer + ActionListener 방식을 게임 타이머에도 적용
@@ -193,17 +162,6 @@ public class CatchGameView extends JFrame {
         }
     }
 
-    private class NextRoundAction implements java.awt.event.ActionListener {
-        @Override public void actionPerformed(java.awt.event.ActionEvent e) {
-            if (roundNumber < totalRounds) {
-                startRound();
-            } else {
-                new CatchRankingView();
-                dispose();
-            }
-        }
-    }
-
     private void updateTimeDisplay() {
         lblSeconds.setText(remainingSeconds + "초");
         lblSeconds.setForeground(remainingSeconds <= 10
@@ -214,7 +172,8 @@ public class CatchGameView extends JFrame {
     @Override
     public void dispose() {
         if (roundTimer != null) roundTimer.stop();
-        if (nextRoundTimer != null) nextRoundTimer.stop();
+        if (inkOverlayTimer != null) inkOverlayTimer.stop();
+        if (drawingPanel != null) drawingPanel.setInkOverlay(null, false);
         roundRunning = false;
         // 재게임 때 다음 /ROUND_START가 이전(닫힌) 화면으로 전달되지 않게 해제
         if (onlineGame) {
@@ -272,11 +231,6 @@ public class CatchGameView extends JFrame {
         return new ImageIcon(image);
     }
 
-    public CatchGameView() {
-
-        this(null, 0);
-    }
-
     public CatchGameView(String username, int profile) {
         this.onlineGame = username != null;
         this.myProfile = profile;
@@ -298,6 +252,7 @@ public class CatchGameView extends JFrame {
                 g.drawImage(background, 0, 0,
                         getWidth(), getHeight(), this);
             }
+
         };
 
         contentPane.setLayout(null);
@@ -310,7 +265,7 @@ public class CatchGameView extends JFrame {
         lblTitle.setBounds(32, 42, 160, 54);
         contentPane.add(lblTitle);
 
-        //라운드 표시, 라운드는 플레이어 수만큼 진행 추후수정
+        //라운드 표시, 라운드는 플레이어 수만큼 진행 
         lblRound = new JLabel("Round 1/4");
         lblRound.setFont(new Font("맑은 고딕", Font.BOLD, 19));
         lblRound.setHorizontalAlignment(SwingConstants.CENTER);
@@ -403,7 +358,7 @@ public class CatchGameView extends JFrame {
         lblTimerTrack.setBounds(26, 94, 18, 300);
         boardPanel.add(lblTimerTrack);
 
-        // 아래쪽을 기준으로 남은 시간만큼 채워지는 세로 막대.
+        // 시간 막대
         JPanel timeFill = new JPanel() {
             @Override protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
@@ -423,7 +378,7 @@ public class CatchGameView extends JFrame {
         lblSeconds.setBounds(9, 66, 52, 24);
         boardPanel.add(lblSeconds);
 
-        //수업의 마우스 이벤트와 paintComponent를 활용하는 그림판
+        //마우스 이벤트와 paintComponent를 활용하는 그림판
         drawingPanel = new CatchDrawingPanel();
         drawingPanel.setBounds(58, 82, 503, 330);
         drawingPanel.setBackground(new Color(255, 250, 239));
@@ -432,6 +387,8 @@ public class CatchGameView extends JFrame {
                         new Color(218, 188, 149), 2)
         );
         boardPanel.add(drawingPanel);
+
+        drawingPanel.setInkOverlay(loadImage("ink_splat.png", 499, 326).getImage(), false);
 
         //그림 도구
         JPanel toolPanel = new JPanel();
@@ -443,6 +400,15 @@ public class CatchGameView extends JFrame {
                         new Color(163, 115, 79), 2)
         );
         boardPanel.add(toolPanel);
+
+        btnInk = new JButton(loadImage("game-ui-ink.png", 36, 36));
+        btnInk.setBounds(506, 428, 44, 44);
+        btnInk.setContentAreaFilled(false);
+        btnInk.setBorderPainted(false);
+        btnInk.setFocusPainted(false);
+        btnInk.setEnabled(false);
+        btnInk.addActionListener(e -> useInkItem());
+        boardPanel.add(btnInk);
 
         //그림 도구 버튼 이미지 목록
         String[] toolImages = {
@@ -594,25 +560,8 @@ public class CatchGameView extends JFrame {
                 dispose();
             });
             AppendText("[안내] 서버에 연결되었습니다.");
-        } else {
-            AppendText("[안내] 현재는 서버 연결 전 로컬 채팅입니다.");
         }
 
-        //임시 버튼 추후 삭제 예정
-
-        JButton btnRanking = new JButton("랭킹 보기");
-        btnRanking.setBounds(850, 573, 210, 30);
-        contentPane.add(btnRanking);
-
-        btnRanking.addActionListener(e -> {
-
-            CatchRankingView view = new CatchRankingView();
-            setVisible(false);
-            dispose();
-
-        });
-
-        if (!onlineGame) startRound();
         setVisible(true);
     }
 
@@ -632,12 +581,13 @@ public class CatchGameView extends JFrame {
                 catch (NumberFormatException ex) { return; }
                 if (total < 1 || round < 1 || round > total) return;
                 if (roundTimer.isRunning()) roundTimer.stop();
-                if (nextRoundTimer != null) nextRoundTimer.stop();
+                        resetRoundEliminations();
                 roundNumber = round;
                 totalRounds = total;
                 drawerPlayerId = drawer;
                 refreshActivePlayer();
                 roundRunning = true;
+                updateInkButton();
                 roundAnswer = null;
                 remainingSeconds = ROUND_SECONDS;
                 lblRound.setText("Round " + roundNumber + "/" + totalRounds);
@@ -670,8 +620,123 @@ public class CatchGameView extends JFrame {
             case "/SCORE_UPDATE":
                 updatePlayerScore(message);
                 break;
+            case "/INK_USED": {
+                String[] fields = message.trim().split("\\s+");
+                if (fields.length != 3) return;
+                try {
+                    int userId = Integer.parseInt(fields[1]);
+                    int duration = Integer.parseInt(fields[2]);
+                    if (duration <= 0) return;
+                    if (userId == CatchClient.getInstance().getPlayerId()) {
+                        inkUsed = true;
+                        inkRequestPending = false;
+                        updateInkButton();
+                    }
+                    showInkOverlay(duration);
+                    AppendText("[안내] " + chatNames.getOrDefault(userId, "한 참가자")
+                            + "가 먹물을 사용했습니다.");
+                } catch (NumberFormatException ignored) { }
+                break;
+            }
+            case "/INK_FAIL":
+                inkRequestPending = false;
+                updateInkButton();
+                if (args.length == 2 && "DRAWER".equals(args[1]))
+                    AppendText("[안내] 출제자는 먹물을 사용할 수 없습니다.");
+                else if (args.length == 2 && "USED".equals(args[1])) {
+                    inkUsed = true;
+                    updateInkButton();
+                    AppendText("[안내] 먹물은 한 게임에 한 번만 사용할 수 있습니다.");
+                } else if (args.length == 2 && "NO_ROUND".equals(args[1]))
+                    AppendText("[안내] 라운드가 진행 중일 때만 먹물을 사용할 수 있습니다.");
+                else if (args.length == 2 && "ELIMINATED".equals(args[1]))
+                    AppendText("[안내] 이번 라운드 탈락자는 먹물을 사용할 수 없습니다.");
+                break;
+            case "/ANSWER_MISS": {
+                String[] fields = message.trim().split("\\s+");
+                if (fields.length != 4) return;
+                try {
+                    int playerId = Integer.parseInt(fields[1]);
+                    int wrongCount = Integer.parseInt(fields[2]);
+                    int limit = Integer.parseInt(fields[3]);
+                    if (playerId == CatchClient.getInstance().getPlayerId()) {
+                        AppendText("[오답] " + wrongCount + "/" + limit + "회");
+                    }
+                } catch (NumberFormatException ignored) { }
+                break;
+            }
+            case "/PLAYER_ELIMINATED": {
+                String[] fields = message.trim().split("\\s+");
+                if (fields.length != 2) return;
+                try {
+                    int playerId = Integer.parseInt(fields[1]);
+                    if (playerId < 1 || playerId > playerRows.length) return;
+                    eliminatedPlayers.add(playerId);
+                    refreshPlayerProfile(playerId - 1);
+                    if (playerId == CatchClient.getInstance().getPlayerId()) {
+                        roundEliminated = true;
+                        AppendText("[안내] 이번 라운드에서 탈락했습니다. 채팅이 제한됩니다.");
+                    } else {
+                        AppendText(chatNames.getOrDefault(playerId, "Player " + playerId)
+                                + "님이 이번 라운드에서 탈락했습니다.");
+                    }
+                } catch (NumberFormatException ignored) { }
+                break;
+            }
             default: break;
         }
+    }
+
+    private void resetRoundEliminations() {
+        roundEliminated = false;
+        eliminatedPlayers.clear();
+        for (int i = 0; i < playerProfileNumbers.length; i++) {
+            refreshPlayerProfile(i);
+        }
+        contentPane.repaint();
+    }
+
+    private void refreshPlayerProfile(int index) {
+        int profile = playerProfileNumbers[index];
+        if (profile < 1 || profile > 4 || playerProfiles[index] == null) return;
+        ImageIcon icon = loadImage("lobby-chracter" + profile + ".png", 35, 45);
+        if (eliminatedPlayers.contains(index + 1)) {
+            Image grayIcon = javax.swing.GrayFilter.createDisabledImage(icon.getImage());
+            playerProfiles[index].setIcon(new ImageIcon(grayIcon));
+        } else {
+            playerProfiles[index].setIcon(icon);
+        }
+    }
+
+    private void useInkItem() {
+        if (!onlineGame || roundEliminated || !roundRunning || inkUsed || inkRequestPending
+                || drawerPlayerId == CatchClient.getInstance().getPlayerId()) return;
+        inkRequestPending = true;
+        updateInkButton();
+        try {
+            CatchClient.getInstance().sendMessage("/INK");
+        } catch (java.io.IOException e) {
+            inkRequestPending = false;
+            updateInkButton();
+            AppendText("[전송 실패] 먹물 사용 요청을 보내지 못했습니다.");
+        }
+    }
+
+    private void updateInkButton() {
+        if (btnInk == null) return;
+        boolean isDrawer = onlineGame
+                && drawerPlayerId == CatchClient.getInstance().getPlayerId();
+        btnInk.setEnabled(onlineGame && roundRunning && !roundEliminated && !isDrawer
+                && !inkUsed && !inkRequestPending);
+    }
+
+    private void showInkOverlay(int duration) {
+        drawingPanel.setInkOverlay(loadImage("ink_splat.png", 499, 326).getImage(), true);
+        if (inkOverlayTimer != null) inkOverlayTimer.stop();
+        inkOverlayTimer = new javax.swing.Timer(duration, e ->
+                drawingPanel.setInkOverlay(null, false));
+        inkOverlayTimer.setRepeats(false);
+        inkOverlayTimer.start();
     }
 
     private void updateGamePlayers(String data) {
@@ -691,7 +756,8 @@ public class CatchGameView extends JFrame {
                     if (id < 1 || id > playerRows.length || profile < 1 || profile > 4) continue;
                     int index = id - 1;
                     setChatPlayerName(id, fields[1]);
-                    playerProfiles[index].setIcon(loadImage("lobby-chracter" + profile + ".png", 35, 45));
+                    playerProfileNumbers[index] = profile;
+                    refreshPlayerProfile(index);
                     playerInfoLabels[index].setText("<html>" + fields[1] + "<br>점수 " + score + "</html>");
                     playerRows[index].setVisible(true);
                 } catch (NumberFormatException ignored) { }

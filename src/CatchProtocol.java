@@ -5,6 +5,7 @@ import java.util.Random;
 import javax.swing.Timer;
 
 public class CatchProtocol {
+	private static final int MAX_WRONG_ANSWERS = 3;
 	private CatchServer server;
     private Vector<CatchServer.UserService> joinedUsers;
     private boolean countdownStarted = false;
@@ -280,6 +281,7 @@ public class CatchProtocol {
             // 새 게임을 시작할 때 이전 게임 점수를 초기화한다.
             for (CatchServer.UserService player : joinedUsers) {
                 player.resetScore();
+                player.resetInk();
             }
         }
         startNextRound();
@@ -297,6 +299,9 @@ public class CatchProtocol {
             roundNumber++;
             drawer = joinedUsers.get(drawerIndex % joinedUsers.size());
             drawerIndex++;
+            for (CatchServer.UserService player : joinedUsers) {
+                player.resetRoundAnswerState();
+            }
             currentWord = words[random.nextInt(words.length)];
             word = currentWord;
             broadcast("/ROUND_START " + roundNumber + " " + drawer.getPlayerId()
@@ -314,16 +319,38 @@ public class CatchProtocol {
     public void handleGameMessage(CatchServer.UserService user, String msg) throws IOException {
         String[] args = msg.trim().split("\\s+", 2);
         synchronized (joinedUsers) {
-            if (!joinedUsers.contains(user) || currentWord == null) return;
+            if (!joinedUsers.contains(user)) return;
+            if (args[0].equals("/INK")) {
+                if (user.isRoundEliminated()) {
+                    user.sendMessage("/INK_FAIL ELIMINATED");
+                    return;
+                }
+                if (currentWord == null) {
+                    user.sendMessage("/INK_FAIL NO_ROUND");
+                    return;
+                }
+                CatchServer.UserService drawer =
+                        joinedUsers.get((drawerIndex - 1) % joinedUsers.size());
+                if (user == drawer) {
+                    user.sendMessage("/INK_FAIL DRAWER");
+                } else if (!user.useInkOnce()) {
+                    user.sendMessage("/INK_FAIL USED");
+                } else {
+                    broadcast("/INK_USED " + user.getPlayerId() + " 4000");
+                }
+                return;
+            }
+            if (currentWord == null) return;
             if (args[0].equals("/DRAW") || args[0].equals("/CLEAR")) {
                 CatchServer.UserService drawer = joinedUsers.get((drawerIndex - 1) % joinedUsers.size());
                 if (drawer != user) return;
                 broadcast(msg);
             } else if (args[0].equals("/CHAT")) {
-                if (args.length < 2) return;
+                if (args.length < 2 || user.isRoundEliminated()) return;
                 broadcast("/CHAT_MSG " + user.getPlayerId() + " " + args[1]);
             } else if (args[0].equals("/ANSWER") && args.length == 2) {
                 if (user == joinedUsers.get((drawerIndex - 1) % joinedUsers.size())) return;
+                if (user.isRoundEliminated()) return;
                 if (currentWord.equalsIgnoreCase(args[1].trim())) {
                     if (roundTimer != null) roundTimer.stop();
                     CatchServer.UserService drawer =
@@ -339,7 +366,12 @@ public class CatchProtocol {
                     delay.setRepeats(false);
                     delay.start();
                 } else {
-                    broadcast("/CHAT_MSG " + user.getPlayerId() + " " + args[1]);
+                    int wrongAnswers = user.recordWrongAnswer(MAX_WRONG_ANSWERS);
+                    user.sendMessage("/ANSWER_MISS " + user.getPlayerId() + " "
+                            + wrongAnswers + " " + MAX_WRONG_ANSWERS);
+                    if (wrongAnswers >= MAX_WRONG_ANSWERS) {
+                        broadcast("/PLAYER_ELIMINATED " + user.getPlayerId());
+                    }
                 }
             }
         }

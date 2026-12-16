@@ -2,6 +2,7 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Image;
 import java.awt.Point;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
@@ -28,16 +29,11 @@ public class CatchDrawingPanel extends JPanel {
     private int colorNumber = 1;
     private int penType = 1;
     private boolean drawingAllowed = true;
+    private Image inkOverlayImage;
+    private boolean inkOverlayVisible;
     private Point previous;
 
-    // 서버 연결 전에는 전송한 명령을 즉시 수신하는 로컬 실습 방식.
-    // 연결 후에는 서버 송신 함수로 교체하고 서버가 돌려준 메시지만 그림에 반영한다.
-    private Consumer<String> messageSender = new Consumer<String>() {
-        @Override
-        public void accept(String message) {
-            receiveMessage(message);
-        }
-    };
+        private Consumer<String> messageSender;
 
     public CatchDrawingPanel() {
         setBackground(PAPER);
@@ -47,7 +43,7 @@ public class CatchDrawingPanel extends JPanel {
         addMouseMotionListener(mouse);
     }
 
-    // 수업의 내부 클래스 방식. 눌렀을 때 이전 좌표를 저장하고 드래그하며 선을 연결한다.
+    // 내부 클래스 방식, 눌렀을 때 이전 좌표를 저장하고 드래그하며 선을 연결한다.
     private class DrawingMouseListener extends MouseAdapter {
             @Override public void mousePressed(MouseEvent e) {
                 if (!drawingAllowed || !SwingUtilities.isLeftMouseButton(e)) return;
@@ -79,6 +75,12 @@ public class CatchDrawingPanel extends JPanel {
     public void setDrawingAllowed(boolean allowed) {
         drawingAllowed = allowed;
         previous = null;
+    }
+
+    public void setInkOverlay(Image image, boolean visible) {
+        inkOverlayImage = image;
+        inkOverlayVisible = visible && image != null;
+        repaint();
     }
 
     public void selectPencil() { penType = 1; }
@@ -174,6 +176,11 @@ public class CatchDrawingPanel extends JPanel {
         g.drawImage(canvas, insets.left, insets.top,
                 getWidth() - insets.left - insets.right,
                 getHeight() - insets.top - insets.bottom, this);
+        if (inkOverlayVisible && inkOverlayImage != null) {
+            g.drawImage(inkOverlayImage, insets.left, insets.top,
+                    getWidth() - insets.left - insets.right,
+                    getHeight() - insets.top - insets.bottom, this);
+        }
         g.dispose();
     }
 }
