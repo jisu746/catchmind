@@ -322,6 +322,7 @@ public class CatchServer extends JFrame {
         private boolean inkUsed = false;
         private int wrongAnswers = 0;
         private boolean roundEliminated = false;
+        private long chatBlockedUntil = 0;
         
         //매개변수로 넘어온 소켓 객체 저장
         public UserService(Socket clientSocket)throws IOException {
@@ -373,6 +374,12 @@ public class CatchServer extends JFrame {
         public synchronized void resetRoundAnswerState() {
             wrongAnswers = 0;
             roundEliminated = false;
+        }
+        public synchronized void blockChat() {
+            chatBlockedUntil = System.currentTimeMillis() + 5000;
+        }
+        public synchronized boolean isChatBlocked() {
+            return System.currentTimeMillis() < chatBlockedUntil;
         }
 
         //준비 상태 변경

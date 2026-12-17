@@ -341,13 +341,16 @@ public class CatchProtocol {
                 return;
             }
             if (currentWord == null) return;
+            if (user.isChatBlocked() &&
+                    (args[0].equals("/CHAT") || args[0].equals("/ANSWER"))) return;
             if (args[0].equals("/DRAW") || args[0].equals("/CLEAR")) {
                 CatchServer.UserService drawer = joinedUsers.get((drawerIndex - 1) % joinedUsers.size());
                 if (drawer != user) return;
                 broadcast(msg);
             } else if (args[0].equals("/CHAT")) {
                 if (args.length < 2 || user.isRoundEliminated()) return;
-                broadcast("/CHAT_MSG " + user.getPlayerId() + " " + args[1]);
+                String filtered = CatchFilter.filter(args[1]);
+                broadcast("/CHAT_MSG " + user.getPlayerId() + " " + filtered);
             } else if (args[0].equals("/ANSWER") && args.length == 2) {
                 if (user == joinedUsers.get((drawerIndex - 1) % joinedUsers.size())) return;
                 if (user.isRoundEliminated()) return;
@@ -371,6 +374,9 @@ public class CatchProtocol {
                             + wrongAnswers + " " + MAX_WRONG_ANSWERS);
                     if (wrongAnswers >= MAX_WRONG_ANSWERS) {
                         broadcast("/PLAYER_ELIMINATED " + user.getPlayerId());
+                    } else {
+                        user.blockChat();
+                        user.sendMessage("/CHAT_BLOCK");
                     }
                 }
             }

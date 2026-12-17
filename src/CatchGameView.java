@@ -15,10 +15,15 @@ import javax.swing.SwingConstants;
 import javax.swing.BorderFactory;
 
 public class CatchGameView extends JFrame {
-	
+
     private JPanel contentPane;
     private JTextArea chatArea;
     private JTextField txtChat;
+
+    //채팅 금지 관련 변수
+    private boolean chatBlocked = false;
+    private javax.swing.Timer chatPenaltyTimer;
+
     private final java.util.Map<Integer, String> chatNames = new java.util.HashMap<>();
     private java.util.function.Consumer<String> chatSender;
 
@@ -46,6 +51,29 @@ public class CatchGameView extends JFrame {
         chatArea.setCaretPosition(chatArea.getDocument().getLength());
     }
 
+    //오답 제출 시 5초간 채팅 금지
+    private void blockChat() {
+        chatBlocked = true;
+        txtChat.setEditable(false);
+        AppendText("[안내] 오답입니다. 5초간 채팅이 금지됩니다.");
+        //기존 채팅 금지 타이머가 있으면 정지
+        if (chatPenaltyTimer != null) {
+            chatPenaltyTimer.stop();
+        }
+        //5초 후 채팅 금지 해제
+        chatPenaltyTimer = new javax.swing.Timer(5000, e -> {
+            chatBlocked = false;
+            txtChat.setEditable(!roundEliminated);
+            if (!roundEliminated) {
+                AppendText("[안내] 채팅 금지가 해제되었습니다.");
+                txtChat.requestFocusInWindow();
+            }
+        });
+        chatPenaltyTimer.setRepeats(false);
+        chatPenaltyTimer.start();
+    }
+
+
     // 서버 수신 스레드에서 /CHAT_MSG 보낸ID 내용 한 줄을 넘긴다.
     public boolean receiveChatMessage(String message) {
         if (message == null) return false;
@@ -70,6 +98,11 @@ public class CatchGameView extends JFrame {
             if (roundEliminated) {
                 txtChat.setText("");
                 AppendText("[안내] 이번 라운드에서 탈락했습니다. 채팅이 제한됩니다.");
+                return;
+            }
+            if (chatBlocked) {
+                txtChat.setText("");
+                AppendText("[안내] 오답으로 인해 잠시 채팅이 제한됩니다.");
                 return;
             }
             if (input.indexOf('\n') >= 0 || input.indexOf('\r') >= 0) {
@@ -150,7 +183,7 @@ public class CatchGameView extends JFrame {
         lblWord.setText(answer == null || answer.trim().isEmpty()
                 ? "시간 종료" : "정답 : " + answer);
     }
-    
+
     // 대기실에서 사용한 Timer + ActionListener 방식을 게임 타이머에도 적용
     private class RoundTimerAction implements java.awt.event.ActionListener {
         @Override public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -172,6 +205,7 @@ public class CatchGameView extends JFrame {
     @Override
     public void dispose() {
         if (roundTimer != null) roundTimer.stop();
+        if (chatPenaltyTimer != null) chatPenaltyTimer.stop();
         if (inkOverlayTimer != null) inkOverlayTimer.stop();
         if (drawingPanel != null) drawingPanel.setInkOverlay(null, false);
         roundRunning = false;
@@ -608,6 +642,9 @@ public class CatchGameView extends JFrame {
                 break;
             case "/CHAT_MSG":
                 receiveChatMessage(message);
+                break;
+            case "/CHAT_BLOCK":
+                blockChat();
                 break;
             case "/TIMEOUT":
                 finishRound(args.length == 2 ? args[1] : null);
