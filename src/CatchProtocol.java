@@ -5,6 +5,7 @@ import java.util.Random;
 import javax.swing.Timer;
 
 public class CatchProtocol {
+	private static final int MAX_WRONG_ANSWERS = 3;
 	private CatchServer server;
     private Vector<CatchServer.UserService> joinedUsers;
     private boolean countdownStarted = false;
@@ -280,6 +281,7 @@ public class CatchProtocol {
             // 새 게임을 시작할 때 이전 게임 점수를 초기화한다.
             for (CatchServer.UserService player : joinedUsers) {
                 player.resetScore();
+                player.resetInk();
             }
         }
         startNextRound();
@@ -297,6 +299,9 @@ public class CatchProtocol {
             roundNumber++;
             drawer = joinedUsers.get(drawerIndex % joinedUsers.size());
             drawerIndex++;
+            for (CatchServer.UserService player : joinedUsers) {
+                player.resetRoundAnswerState();
+            }
             currentWord = words[random.nextInt(words.length)];
             word = currentWord;
             broadcast("/ROUND_START " + roundNumber + " " + drawer.getPlayerId()
@@ -314,26 +319,49 @@ public class CatchProtocol {
     public void handleGameMessage(CatchServer.UserService user, String msg) throws IOException {
         String[] args = msg.trim().split("\\s+", 2);
         synchronized (joinedUsers) {
-            if (!joinedUsers.contains(user) || currentWord == null) return;
-            
-            //채팅 금지 상태에서는 채팅과 정답 제출 제한
-            if (user.isChatBlocked() &&
-                    (args[0].equals("/CHAT") || args[0].equals("/ANSWER"))) {
+            if (!joinedUsers.contains(user)) return;
+            if (args[0].equals("/INK")) {
+                if (user.isRoundEliminated()) {
+                    user.sendMessage("/INK_FAIL ELIMINATED");
+                    return;
+                }
+                if (currentWord == null) {
+                    user.sendMessage("/INK_FAIL NO_ROUND");
+                    return;
+                }
+                CatchServer.UserService drawer =
+                        joinedUsers.get((drawerIndex - 1) % joinedUsers.size());
+                if (user == drawer) {
+                    user.sendMessage("/INK_FAIL DRAWER");
+                } else if (!user.useInkOnce()) {
+                    user.sendMessage("/INK_FAIL USED");
+                } else {
+                    String inkMessage = "/INK_USED " + user.getPlayerId() + " 4000";
+                    for (CatchServer.UserService player : joinedUsers) {
+                        if (player == drawer) continue;
+                        try {
+                            player.sendMessage(inkMessage);
+                        } catch (IOException e) {
+                            server.AppendText("먹물 알림 전송 실패: " + player.getNickname());
+                        }
+                    }
+                }
                 return;
             }
-            
+            if (currentWord == null) return;
+            if (user.isChatBlocked() &&
+                    (args[0].equals("/CHAT") || args[0].equals("/ANSWER"))) return;
             if (args[0].equals("/DRAW") || args[0].equals("/CLEAR")) {
                 CatchServer.UserService drawer = joinedUsers.get((drawerIndex - 1) % joinedUsers.size());
                 if (drawer != user) return;
                 broadcast(msg);
             } else if (args[0].equals("/CHAT")) {
-                if (args.length < 2) return;
-                //비속어 필터링
+                if (args.length < 2 || user.isRoundEliminated()) return;
                 String filtered = CatchFilter.filter(args[1]);
                 broadcast("/CHAT_MSG " + user.getPlayerId() + " " + filtered);
-                
             } else if (args[0].equals("/ANSWER") && args.length == 2) {
                 if (user == joinedUsers.get((drawerIndex - 1) % joinedUsers.size())) return;
+                if (user.isRoundEliminated()) return;
                 if (currentWord.equalsIgnoreCase(args[1].trim())) {
                     if (roundTimer != null) roundTimer.stop();
                     CatchServer.UserService drawer =
@@ -349,13 +377,15 @@ public class CatchProtocol {
                     delay.setRepeats(false);
                     delay.start();
                 } else {
-                	//오답으로 제출한 단어도 비속어 필터링
-                    String filtered = CatchFilter.filter(args[1]);
-                    broadcast("/CHAT_MSG " + user.getPlayerId() + " " + filtered);
-                    
-                    //오답을 제출한 플레이어만 5초간 채팅 금지
-                    user.blockChat();
-                    user.sendMessage("/CHAT_BLOCK");
+                    int wrongAnswers = user.recordWrongAnswer(MAX_WRONG_ANSWERS);
+                    user.sendMessage("/ANSWER_MISS " + user.getPlayerId() + " "
+                            + wrongAnswers + " " + MAX_WRONG_ANSWERS);
+                    if (wrongAnswers >= MAX_WRONG_ANSWERS) {
+                        broadcast("/PLAYER_ELIMINATED " + user.getPlayerId());
+                    } else {
+                        user.blockChat();
+                        user.sendMessage("/CHAT_BLOCK");
+                    }
                 }
             }
         }
