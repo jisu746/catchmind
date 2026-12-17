@@ -336,7 +336,15 @@ public class CatchProtocol {
                 } else if (!user.useInkOnce()) {
                     user.sendMessage("/INK_FAIL USED");
                 } else {
-                    broadcast("/INK_USED " + user.getPlayerId() + " 4000");
+                    String inkMessage = "/INK_USED " + user.getPlayerId() + " 4000";
+                    for (CatchServer.UserService player : joinedUsers) {
+                        if (player == drawer) continue;
+                        try {
+                            player.sendMessage(inkMessage);
+                        } catch (IOException e) {
+                            server.AppendText("먹물 알림 전송 실패: " + player.getNickname());
+                        }
+                    }
                 }
                 return;
             }

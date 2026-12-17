@@ -668,8 +668,9 @@ public class CatchGameView extends JFrame {
                         inkUsed = true;
                         inkRequestPending = false;
                         updateInkButton();
+                    } else if (userId != drawerPlayerId) {
+                        showInkOverlay(duration);
                     }
-                    showInkOverlay(duration);
                     AppendText("[안내] " + chatNames.getOrDefault(userId, "한 참가자")
                             + "가 먹물을 사용했습니다.");
                 } catch (NumberFormatException ignored) { }
